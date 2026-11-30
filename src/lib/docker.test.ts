@@ -376,3 +376,67 @@ describe('Extra configuration files', () => {
         )
     })
 })
+
+describe('Edge cases on configuration values', () => {
+    const compose = new DockerCompose(
+        {
+            mariaDbVersion: '11.4',
+            phpVersion: '8.4',
+            opensearchVersion: '3',
+            composerAuth: '{}',
+            magentoImage: 'custom/php:%PHP_VERSION%-cli',
+        },
+        'edge-case',
+    )
+
+    it('replaces %PHP_VERSION% in custom magentoImage', () => {
+        expect(compose.composeConfig().services.magento.image).toBe('custom/php:8.4-cli')
+    })
+
+    it('throws when docker compose up exits with non-zero code', async () => {
+        vi.mocked(exec).mockResolvedValueOnce(1)
+
+        await expect(compose.up()).rejects.toThrow('Failed to start Docker Compose in /tmp/build-edge-case directory')
+    })
+
+    it('throws when docker compose exec exits with non-zero code', async () => {
+        vi.mocked(exec).mockResolvedValueOnce(1)
+
+        await expect(compose.exec('magento', 'bin/magento', ['list'])).rejects.toThrow(
+            'Failed to execute command bin/magento in container magento',
+        )
+    })
+
+    it('does not mutate caller options passed to exec', async () => {
+        const options = { user: 'root', silent: true }
+        await compose.exec('magento', 'whoami', [], options)
+
+        expect(options).toEqual({ user: 'root', silent: true })
+    })
+
+    it('returns false from binding when port command fails or outputs empty string', async () => {
+        vi.mocked(exec).mockResolvedValueOnce(1)
+        expect(await compose.binding('opensearch', 9200)).toBe(false)
+
+        vi.mocked(exec).mockResolvedValueOnce(0)
+        expect(await compose.binding('opensearch', 9200)).toBe(false)
+    })
+
+    it('returns first non-empty binding line when docker compose port returns dual-stack lines', async () => {
+        vi.mocked(exec).mockImplementationOnce(async (_cmd, _args, options?: ExecOptions) => {
+            options?.listeners?.stdline?.('0.0.0.0:32768')
+            options?.listeners?.stdline?.('[::]:32768')
+            return 0
+        })
+
+        expect(await compose.binding('opensearch', 9200)).toBe('0.0.0.0:32768')
+    })
+
+    it('returns false from copyFrom and copyTo on non-zero exit code', async () => {
+        vi.mocked(exec).mockResolvedValueOnce(1)
+        expect(await compose.copyFrom('db', '/var/db', 'dir')).toBe(false)
+
+        vi.mocked(exec).mockResolvedValueOnce(1)
+        expect(await compose.copyTo('db', 'dir', '/var/db')).toBe(false)
+    })
+})

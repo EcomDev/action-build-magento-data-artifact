@@ -1,9 +1,10 @@
 import { getInput, group, setFailed, setOutput } from '@actions/core'
-import { open } from 'node:fs/promises'
+import { appendFile } from 'node:fs/promises'
 import { env } from 'node:process'
 
 import { Build } from '../lib/build'
 import { Artifact } from '../lib/artifact'
+import { errorMessage } from '../lib/utils'
 
 export async function run(): Promise<void> {
     try {
@@ -21,16 +22,9 @@ export async function run(): Promise<void> {
         setOutput('files', files.join('\n'))
 
         if (env.GITHUB_ARTIFACTS) {
-            const file = await open(env.GITHUB_ARTIFACTS, 'a')
-            try {
-                for (const artifactFile of files) {
-                    await file.appendFile(`${artifactFile}\n`, 'utf-8')
-                }
-            } finally {
-                await file.close()
-            }
+            await appendFile(env.GITHUB_ARTIFACTS, files.map((file) => `${file}\n`).join(''), 'utf-8')
         }
     } catch (error) {
-        setFailed(error.message)
+        setFailed(errorMessage(error))
     }
 }

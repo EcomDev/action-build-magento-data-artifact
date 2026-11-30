@@ -3,7 +3,7 @@ import { BuildCache, ComposerCache } from './cache'
 import { DockerCompose } from './docker'
 import { vol } from 'memfs'
 import { isFeatureAvailable, restoreCache, saveCache } from '@actions/cache'
-import { info } from '@actions/core'
+import { info, warning } from '@actions/core'
 
 vi.mock('node:fs')
 vi.mock('node:fs/promises')
@@ -15,6 +15,7 @@ vi.mock('node:process', () => ({
 vi.mock('@actions/io')
 vi.mock('@actions/core', () => ({
     info: vi.fn(),
+    warning: vi.fn(),
 }))
 
 vi.mock('@actions/cache', () => ({
@@ -153,7 +154,22 @@ describe(ComposerCache, () => {
             vi.mocked(saveCache).mockResolvedValue(123)
 
             await cache.save()
-            expect(info).toHaveBeenCalledWith('Composer cache cache is saved with id: 123')
+            expect(info).toHaveBeenCalledWith('Composer cache is saved with id: 123')
+        })
+
+        it('should warn and continue when restoreCache throws', async () => {
+            vi.mocked(restoreCache).mockRejectedValueOnce(new Error('Cache service unavailable'))
+
+            await expect(cache.load()).resolves.toBe(false)
+            expect(warning).toHaveBeenCalledWith('Failed to restore composer cache: Cache service unavailable')
+            expect(docker.copyTo).not.toHaveBeenCalled()
+        })
+
+        it('should warn and continue when saveCache throws ReserveCacheError', async () => {
+            vi.mocked(saveCache).mockRejectedValueOnce(new Error('Unable to reserve cache'))
+
+            await expect(cache.save()).resolves.toBeUndefined()
+            expect(warning).toHaveBeenCalledWith('Failed to save composer cache: Unable to reserve cache')
         })
     })
 
@@ -221,8 +237,41 @@ describe(BuildCache, () => {
             await cache.load()
             expect(restoreCache).toHaveBeenCalledWith(
                 ['/tmp/build-2.4.9/cache/*', '/tmp/build-2.4.9/cache/.*'],
-                'build-cache-build-2.4.9-007e1536d77d8b42208e4e8ee83360b689ca8862',
+                'build-cache-build-2.4.9-8.1-007e1536d77d8b42208e4e8ee83360b689ca8862',
             )
+        })
+
+        it('produces distinct build cache keys for different php versions and magento images', async () => {
+            const dockerPhp84 = vi.mockObject(
+                new DockerCompose(
+                    {
+                        phpVersion: '8.4',
+                        mariaDbVersion: '11.8',
+                        composerAuth: '{}',
+                    },
+                    '2.4.9',
+                ),
+            )
+            const dockerCustomImage = vi.mockObject(
+                new DockerCompose(
+                    {
+                        phpVersion: '8.4',
+                        mariaDbVersion: '11.8',
+                        composerAuth: '{}',
+                        magentoImage: 'custom/php-fpm:8.4',
+                    },
+                    '2.4.9',
+                ),
+            )
+
+            await new BuildCache(dockerPhp84, '{some input data}').load()
+            await new BuildCache(dockerCustomImage, '{some input data}').load()
+
+            const key1 = vi.mocked(restoreCache).mock.calls[0][1]
+            const key2 = vi.mocked(restoreCache).mock.calls[1][1]
+            expect(key1).toContain('-8.4-')
+            expect(key2).toContain('-8.4-')
+            expect(key1).not.toBe(key2)
         })
 
         it('should copy restored cache to magento container', async () => {
@@ -263,8 +312,16 @@ describe(BuildCache, () => {
             await cache.load()
 
             expect(info).toHaveBeenCalledWith(
-                'A build cache restored from: build-cache-build-2.4.9-007e1536d77d8b42208e4e8ee83360b689ca8862',
+                'A build cache restored from: build-cache-build-2.4.9-8.1-007e1536d77d8b42208e4e8ee83360b689ca8862',
             )
+        })
+
+        it('should warn and return false when build restoreCache throws', async () => {
+            vi.mocked(restoreCache).mockRejectedValueOnce(new Error('Network error'))
+
+            await expect(cache.load()).resolves.toBe(false)
+            expect(warning).toHaveBeenCalledWith('Failed to restore build cache: Network error')
+            expect(docker.copyTo).not.toHaveBeenCalled()
         })
     })
 
@@ -278,15 +335,22 @@ describe(BuildCache, () => {
             await cache.save()
             expect(saveCache).toHaveBeenCalledWith(
                 ['/tmp/build-2.4.9/cache/*', '/tmp/build-2.4.9/cache/.*'],
-                'build-cache-build-2.4.9-007e1536d77d8b42208e4e8ee83360b689ca8862',
+                'build-cache-build-2.4.9-8.1-007e1536d77d8b42208e4e8ee83360b689ca8862',
             )
         })
 
         it('should report on saved cache', async () => {
             await cache.save()
             expect(info).toHaveBeenCalledWith(
-                'A build cache saved to: build-cache-build-2.4.9-007e1536d77d8b42208e4e8ee83360b689ca8862',
+                'A build cache saved to: build-cache-build-2.4.9-8.1-007e1536d77d8b42208e4e8ee83360b689ca8862',
             )
+        })
+
+        it('should warn and continue when build saveCache throws', async () => {
+            vi.mocked(saveCache).mockRejectedValueOnce(new Error('ReserveCacheError'))
+
+            await expect(cache.save()).resolves.toBeUndefined()
+            expect(warning).toHaveBeenCalledWith('Failed to save build cache: ReserveCacheError')
         })
     })
 

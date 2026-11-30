@@ -36,4 +36,31 @@ it('hides secret composer auth', () => {
     createComposerAuth('{"github-oauth":{"github.com":"original-token-value"}}', 'some-token-value')
     expect(setSecret).toHaveBeenCalledWith('{"github-oauth":{"github.com":"original-token-value"}}')
     expect(setSecret).toHaveBeenCalledWith('some-token-value')
+    expect(setSecret).toHaveBeenCalledWith('original-token-value')
 })
+
+it('masks nested http-basic credentials and preserves special characters like $', () => {
+    const rawAuth = '{"http-basic":{"repo.magento.com":{"username":"pub-key","password":"sec$ret${val}"}}}'
+    const result = createComposerAuth(rawAuth, 'ghp_tok$en')
+
+    expect(JSON.parse(result)).toEqual({
+        'http-basic': {
+            'repo.magento.com': {
+                username: 'pub-key',
+                password: 'sec$ret${val}',
+            },
+        },
+        'github-oauth': {
+            'github.com': 'ghp_tok$en',
+        },
+    })
+    expect(setSecret).toHaveBeenCalledWith('sec$ret${val}')
+    expect(setSecret).toHaveBeenCalledWith('ghp_tok$en')
+})
+
+it.each(['null', '[]', '"string"', '123', '{"github-oauth":"not-an-object"}'])(
+    'rejects non-object or malformed auth JSON: %s',
+    (raw) => {
+        expect(() => createComposerAuth(raw, 'some-token-value')).toThrow('Invalid JSON supplied for composer auth')
+    },
+)

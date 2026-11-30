@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildDirectory, relativePath, workspaceDirectory, workspacePath } from './utils'
+import { buildDirectory, errorMessage, isPlainObject, relativePath, workspaceDirectory, workspacePath } from './utils'
 import { cwd, env } from 'node:process'
 
 vi.mock('node:process', () => {
@@ -73,5 +73,24 @@ describe(workspacePath, () => {
         env.GITHUB_WORKSPACE = '/some/working/directory'
         vi.mocked(cwd).mockReturnValue('/some/working/other')
         expect(workspacePath('/absolute/path')).toBe('/absolute/path')
+    })
+})
+
+describe(isPlainObject, () => {
+    it('returns true for plain objects', () => {
+        expect(isPlainObject({})).toBe(true)
+        expect(isPlainObject({ key: 'value' })).toBe(true)
+    })
+
+    it.each([null, undefined, [], ['a'], 'string', 123, true])('returns false for %p', (value) => {
+        expect(isPlainObject(value)).toBe(false)
+    })
+})
+
+describe(errorMessage, () => {
+    it('returns message from Error instances and stringifies other values', () => {
+        expect(errorMessage(new Error('boom'))).toBe('boom')
+        expect(errorMessage('raw failure')).toBe('raw failure')
+        expect(errorMessage(42)).toBe('42')
     })
 })

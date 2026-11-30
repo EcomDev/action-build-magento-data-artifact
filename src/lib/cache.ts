@@ -2,12 +2,42 @@ import { DockerCompose } from './docker'
 import * as actionCache from '@actions/cache'
 import { mkdirP, rmRF } from '@actions/io'
 import { basename, join } from 'node:path'
-import { info } from '@actions/core'
+import { info, warning } from '@actions/core'
 import { createHash } from 'node:crypto'
 import { readdir } from 'node:fs/promises'
+import { errorMessage } from './utils'
 
 function isCacheAvailable(): boolean {
     return !actionCache.isFeatureAvailable || actionCache.isFeatureAvailable()
+}
+
+async function safeRestoreCache(
+    label: string,
+    paths: string[],
+    key: string,
+    restoreKeys?: string[],
+): Promise<string | undefined> {
+    try {
+        return restoreKeys
+            ? await actionCache.restoreCache(paths, key, restoreKeys)
+            : await actionCache.restoreCache(paths, key)
+    } catch (error) {
+        warning(`Failed to restore ${label}: ${errorMessage(error)}`)
+        return undefined
+    }
+}
+
+async function safeSaveCache(
+    label: string,
+    paths: string[],
+    key: string,
+    onSaved: (cacheId: number) => void,
+): Promise<void> {
+    try {
+        onSaved(await actionCache.saveCache(paths, key))
+    } catch (error) {
+        warning(`Failed to save ${label}: ${errorMessage(error)}`)
+    }
 }
 
 export class ComposerCache {
@@ -24,28 +54,40 @@ export class ComposerCache {
         this.cacheKeys = [`composer-cache-${this.docker.config.phpVersion}-`, 'composer-cache-']
     }
 
+    private async composerCacheDir(): Promise<string | undefined> {
+        const [dir] = await this.docker.execLines('magento', 'composer', [
+            'config',
+            '--absolute',
+            '--global',
+            'cache-dir',
+        ])
+        return dir
+    }
+
     async load(): Promise<boolean> {
         if (!isCacheAvailable()) {
             return false
         }
 
         await mkdirP(this.cacheDir)
-        const [composerCacheDir] = await this.docker.execLines('magento', 'composer', [
-            'config',
-            '--absolute',
-            '--global',
-            'cache-dir',
-        ])
+        const targetDir = await this.composerCacheDir()
+        if (!targetDir) {
+            return false
+        }
 
-        const cacheId = await actionCache.restoreCache([join(this.cacheDir, '*')], this.cacheKey, this.cacheKeys)
-
+        const cacheId = await safeRestoreCache(
+            'composer cache',
+            [join(this.cacheDir, '*')],
+            this.cacheKey,
+            this.cacheKeys,
+        )
         if (!cacheId) {
             return false
         }
 
-        await prepareDstCachedDir(this.docker, composerCacheDir)
-        await this.docker.copyTo('magento', this.cacheDir, composerCacheDir)
-        await fixPermissions(this.docker, composerCacheDir)
+        await prepareDstCachedDir(this.docker, targetDir)
+        await this.docker.copyTo('magento', this.cacheDir, targetDir)
+        await fixPermissions(this.docker, targetDir)
         if (cacheId === this.cacheKey) {
             info(`A full composer cache is restored: ${cacheId}`)
             return true
@@ -61,19 +103,16 @@ export class ComposerCache {
         }
 
         await rmRF(this.cacheDir)
+        const targetDir = await this.composerCacheDir()
+        if (!targetDir) {
+            return
+        }
 
-        const [composerCacheDir] = await this.docker.execLines('magento', 'composer', [
-            'config',
-            '--absolute',
-            '--global',
-            'cache-dir',
-        ])
+        await this.docker.copyFrom('magento', targetDir, this.cacheDir)
 
-        await this.docker.copyFrom('magento', composerCacheDir, this.cacheDir)
-
-        const cacheId = await actionCache.saveCache([join(this.cacheDir, '*')], this.cacheKey)
-
-        info(`Composer cache cache is saved with id: ${cacheId}`)
+        await safeSaveCache('composer cache', [join(this.cacheDir, '*')], this.cacheKey, (cacheId) =>
+            info(`Composer cache is saved with id: ${cacheId}`),
+        )
     }
 
     async execute(callback: () => Promise<void>) {
@@ -94,7 +133,14 @@ export class BuildCache {
         input: any,
     ) {
         this.cacheDir = join(this.docker.path, 'cache')
-        this.cacheKey = `build-cache-${basename(this.docker.path)}-${hashValue(input)}`
+        const hashInput = this.docker.config.magentoImage
+            ? { input, magentoImage: this.docker.config.magentoImage }
+            : input
+        this.cacheKey = `build-cache-${basename(this.docker.path)}-${this.docker.config.phpVersion}-${hashValue(hashInput)}`
+    }
+
+    private cachePaths(): string[] {
+        return [join(this.cacheDir, '*'), join(this.cacheDir, '.*')]
     }
 
     async load(): Promise<boolean> {
@@ -104,11 +150,7 @@ export class BuildCache {
 
         await mkdirP(this.cacheDir)
 
-        const cacheKey = await actionCache.restoreCache(
-            [join(this.cacheDir, '*'), join(this.cacheDir, '.*')],
-            this.cacheKey,
-        )
-
+        const cacheKey = await safeRestoreCache('build cache', this.cachePaths(), this.cacheKey)
         if (!cacheKey) {
             return false
         }
@@ -130,9 +172,10 @@ export class BuildCache {
 
         await rmRF(this.cacheDir)
         await this.docker.copyFrom('magento', '/var/www/html', this.cacheDir)
-        await actionCache.saveCache([join(this.cacheDir, '*'), join(this.cacheDir, '.*')], this.cacheKey)
 
-        info(`A build cache saved to: ${this.cacheKey}`)
+        await safeSaveCache('build cache', this.cachePaths(), this.cacheKey, () =>
+            info(`A build cache saved to: ${this.cacheKey}`),
+        )
     }
 
     async execute(callback: () => Promise<void>) {

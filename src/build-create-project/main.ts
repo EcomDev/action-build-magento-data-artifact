@@ -2,6 +2,7 @@ import { getBooleanInput, getInput, group, setFailed } from '@actions/core'
 import { Build } from '../lib/build'
 import { createComposerProject, createProjectOptions } from '../lib/magento'
 import { BuildCache, ComposerCache } from '../lib/cache'
+import { errorMessage } from '../lib/utils'
 
 export async function run(): Promise<void> {
     try {
@@ -24,6 +25,6 @@ export async function run(): Promise<void> {
             }),
         )
     } catch (error) {
-        setFailed(error.message)
+        setFailed(errorMessage(error))
     }
 }

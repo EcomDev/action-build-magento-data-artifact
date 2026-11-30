@@ -16,10 +16,18 @@ interface SampleDataPackages {
 }
 
 export function sampleDataVersion(magentoVersion: string, suggestedVersion: string): string {
-    magentoVersion = semver.coerce(magentoVersion)!.toString()
+    const coerced = semver.coerce(magentoVersion)
+    if (!coerced) {
+        return suggestedVersion
+    }
 
-    if (magentoVersion in defaultVersions && semver.satisfies(defaultVersions[magentoVersion], suggestedVersion)) {
-        return defaultVersions[magentoVersion]
+    const normalizedVersion = coerced.toString()
+
+    if (
+        normalizedVersion in defaultVersions &&
+        semver.satisfies(defaultVersions[normalizedVersion], suggestedVersion)
+    ) {
+        return defaultVersions[normalizedVersion]
     }
 
     return suggestedVersion

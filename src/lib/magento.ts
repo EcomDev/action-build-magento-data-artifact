@@ -2,6 +2,31 @@ import { DockerCompose } from './docker'
 import semver from 'semver'
 import { extractSampleDataFromSuggestOutput } from './sample-data'
 import { buildArguments, CommandArguments } from './command-arguments'
+import { isPlainObject } from './utils'
+
+const isString = (value: unknown): value is string => typeof value === 'string'
+const isCommandArgumentValue = (value: unknown): value is string | boolean | number =>
+    typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number'
+
+function parseJsonObject<T>(
+    raw: string,
+    isValidValue: (value: unknown) => value is T,
+    message: string,
+): Record<string, T> | undefined {
+    if (!raw) {
+        return undefined
+    }
+
+    try {
+        const parsed: unknown = JSON.parse(raw)
+        if (!isPlainObject(parsed) || !Object.values(parsed).every(isValidValue)) {
+            throw new Error()
+        }
+        return parsed as Record<string, T>
+    } catch {
+        throw new Error(message)
+    }
+}
 
 export interface MagentoInstallOptions {
     version: string
@@ -32,18 +57,17 @@ export function createProjectOptions(
     extraPackages: string,
     noDev: boolean,
 ): CreateProjectOptions {
-    try {
-        return {
-            version,
-            metaPackage,
-            repository,
-            sampleData,
-            stability: stability || 'stable',
-            extraPackages: extraPackages ? validateConfig(JSON.parse(extraPackages)) : undefined,
-            noDev,
-        }
-    } catch {
-        throw new Error('Value for extraPackages is malformed')
+    const parsedExtraPackages = parseJsonObject(extraPackages, isString, 'Value for extraPackages is malformed')
+
+    return {
+        version,
+        metaPackage,
+        repository,
+        sampleData,
+        stability: stability || 'stable',
+        extraPackages:
+            parsedExtraPackages && Object.keys(parsedExtraPackages).length > 0 ? parsedExtraPackages : undefined,
+        noDev,
     }
 }
 
@@ -73,11 +97,11 @@ export async function createComposerProject(docker: DockerCompose, options: Crea
         const sampleDataPackages = extractSampleDataFromSuggestOutput(suggestions, options.version)
 
         if (Object.keys(sampleDataPackages).length > 0) {
-            extraPackages = Object.assign(extraPackages ?? {}, sampleDataPackages)
+            extraPackages = { ...(extraPackages ?? {}), ...sampleDataPackages }
         }
     }
 
-    if (extraPackages) {
+    if (extraPackages && Object.keys(extraPackages).length > 0) {
         await docker.exec('magento', 'composer', [
             'require',
             ...(options.noDev ? ['--update-no-dev'] : []),
@@ -92,33 +116,15 @@ export function createInstallOptions(
     settings: string,
     installArguments: string,
 ): MagentoInstallOptions {
-    const options: MagentoInstallOptions = {
+    return {
         version,
+        settings: parseJsonObject(settings, isString, 'Value for settings is invalid JSON'),
+        installArguments: parseJsonObject(
+            installArguments,
+            isCommandArgumentValue,
+            'Value for install arguments is invalid JSON',
+        ),
     }
-
-    try {
-        options.settings = settings ? validateConfig(JSON.parse(settings)) : undefined
-    } catch (error) {
-        throw new Error('Value for settings is invalid JSON')
-    }
-
-    try {
-        options.installArguments = installArguments ? validateConfig(JSON.parse(installArguments)) : undefined
-    } catch (error) {
-        throw new Error('Value for install arguments is invalid JSON')
-    }
-
-    return options
-}
-
-function validateConfig(config: { [key: string]: any }): { [key: string]: string } {
-    for (const value of Object.values(config ?? {})) {
-        if (typeof value !== 'string') {
-            throw new Error('Configuration has non string values')
-        }
-    }
-
-    return config
 }
 
 export async function magentoSetupInstall(docker: DockerCompose, options: MagentoInstallOptions) {
@@ -156,7 +162,8 @@ function opensearchParams(version: string, installArguments?: CommandArguments):
         return {}
     }
 
-    if (semver.satisfies(semver.coerce(version)!, '<2.4.6')) {
+    const coercedVersion = semver.coerce(version)
+    if (coercedVersion && semver.satisfies(coercedVersion, '<2.4.6')) {
         return {
             'search-engine': 'elasticsearch7',
             'elasticsearch-host': 'opensearch',

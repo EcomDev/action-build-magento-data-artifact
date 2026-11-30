@@ -89,4 +89,34 @@ describe('build-create-project', () => {
 
         expect(setFailed).toHaveBeenCalledWith('Build configuration file is invalid')
     })
+
+    it('normalizes default empty additional-packages "{}" to undefined', async () => {
+        const build = new Build({
+            dockerCompose: {
+                phpVersion: '8.4',
+                mariaDbVersion: '11.8',
+                composerAuth: '{}',
+            },
+            name: '2.4.9',
+        })
+        const configFile = await build.save()
+
+        const inputs: Record<string, string> = {
+            'config-file': configFile,
+            'magento-version': '2.4.9',
+            'additional-packages': '{}',
+        }
+        vi.mocked(getInput).mockImplementation((name) => inputs[name] ?? '')
+        vi.mocked(getBooleanInput).mockReturnValue(false)
+
+        await run()
+
+        expect(setFailed).not.toHaveBeenCalled()
+        expect(createComposerProject).toHaveBeenCalledWith(
+            build.docker,
+            expect.objectContaining({
+                extraPackages: undefined,
+            }),
+        )
+    })
 })

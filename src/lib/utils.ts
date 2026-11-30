@@ -26,3 +26,11 @@ export function relativePath(value: string, currentDir?: string): string {
 export function workspacePath(value: string): string {
     return path.isAbsolute(value) ? value : path.join(workspaceDirectory(), value)
 }
+
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error)
+}

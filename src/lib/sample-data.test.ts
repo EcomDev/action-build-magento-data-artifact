@@ -76,6 +76,10 @@ it('returns suggested version if no default version available', () => {
     expect(sampleDataVersion('2.0.0-beta1', '500.3.*')).toBe('500.3.*')
 })
 
+it('returns suggested version if magento version is not coercible to semver', () => {
+    expect(sampleDataVersion('dev-main', '100.4.*')).toBe('100.4.*')
+})
+
 it('extracts suggested sample data from suggest output', () => {
     expect(extractSampleDataFromSuggestOutput(sampleSuggest, '2.4.7-p1')).toEqual({
         'magento/module-bundle-sample-data': '100.4.3',

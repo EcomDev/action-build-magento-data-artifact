@@ -190,3 +190,34 @@ it('removes lock files from search directory', async () => {
     expect(vol.existsSync('build/artifact/search/index1/index.lock')).toEqual(false)
     expect(vol.existsSync('build/artifact/search/index4/some/dir/index.lock')).toEqual(false)
 })
+
+it('returns false when opensearch port binding is unavailable', async () => {
+    const docker = dockerCompose('success')
+    docker.binding = vi.fn(async () => false)
+
+    expect(await prepareForExport(docker, 'magento2', 'build/artifact')).toEqual(false)
+    expect(docker.stop).not.toHaveBeenCalled()
+})
+
+it('returns false when forcemerge fails after settings update succeeds', async () => {
+    server.use(
+        http.post('http://opensearch-success:9200/:index/_forcemerge', () =>
+            HttpResponse.json({ error: 'merge failed' }, { status: 500 }),
+        ),
+    )
+    const docker = dockerCompose('success')
+
+    expect(await prepareForExport(docker, 'magento2', 'build/artifact')).toEqual(false)
+    expect(docker.stop).not.toHaveBeenCalled()
+})
+
+it('removes lock files when artifact directory contains glob metacharacters', async () => {
+    const docker = dockerCompose('success')
+    vol.mkdirSync('/build/[v2]/search/nodes/0', { recursive: true })
+    vol.writeFileSync('/build/[v2]/search/nodes/0/node.lock', '')
+    vi.mocked(exec).mockImplementationOnce(() => Promise.resolve(1))
+
+    await prepareForExport(docker, 'magento2', '/build/[v2]')
+
+    expect(vol.existsSync('/build/[v2]/search/nodes/0/node.lock')).toEqual(false)
+})

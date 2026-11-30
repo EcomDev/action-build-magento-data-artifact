@@ -1,5 +1,6 @@
 import { getInput, getMultilineInput, group, setFailed } from '@actions/core'
 import { Build } from '../lib/build'
+import { errorMessage } from '../lib/utils'
 
 export async function run(): Promise<void> {
     try {
@@ -14,6 +15,6 @@ export async function run(): Promise<void> {
             build.docker.exec(container, command, commandArguments, user ? { user } : undefined),
         )
     } catch (error) {
-        setFailed(error.message)
+        setFailed(errorMessage(error))
     }
 }

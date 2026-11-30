@@ -19,7 +19,7 @@ vi.mock('./database', () => ({
 }))
 
 vi.mock('./opensearch', () => ({
-    prepareForExport: vi.fn(),
+    prepareForExport: vi.fn(() => Promise.resolve(true)),
 }))
 
 vi.mock('@actions/io')
@@ -54,6 +54,7 @@ describe(Artifact, () => {
     let artifact: Artifact
     let artifactClient: DefaultArtifactClient
     beforeEach(() => {
+        vi.mocked(prepareForExport).mockResolvedValue(true)
         artifactClient = vi.mockObject(new DefaultArtifactClient())
         artifact = new Artifact(docker)
     })
@@ -93,6 +94,13 @@ describe(Artifact, () => {
     it('does not export opensearch when not configured', async () => {
         await artifact.exportOpenSearch()
         expect(prepareForExport).not.toHaveBeenCalled()
+    })
+
+    it('should throw when opensearch export fails', async () => {
+        vi.mocked(docker.config).opensearchVersion = '3.0.0'
+        vi.mocked(prepareForExport).mockResolvedValueOnce(false)
+
+        await expect(artifact.exportOpenSearch()).rejects.toThrow('Failed to export OpenSearch data')
     })
 
     it('copies media files on export from container', async () => {
@@ -152,8 +160,9 @@ describe(Artifact, () => {
         expect((artifactClient.uploadArtifact as Mock).mock.calls[0][1]).toHaveLength(4)
     })
 
-    it('should upload all files with gz and tgz ending to artifact storage', async () => {
+    it('should return upload artifact response', async () => {
         vol.mkdirSync('/tmp/build-2.4.9/artifact-output', { recursive: true })
+        vol.writeFileSync('/tmp/build-2.4.9/artifact-output/db.sql.gz', '')
 
         vi.mocked(artifactClient.uploadArtifact).mockResolvedValue({
             id: 123,
@@ -162,5 +171,15 @@ describe(Artifact, () => {
         await expect(artifact.upload('2.4.9', artifactClient)).resolves.toEqual({
             id: 123,
         })
+    })
+
+    it('should throw when no artifact files exist to upload', async () => {
+        vol.mkdirSync('/tmp/build-2.4.9/artifact-output', { recursive: true })
+        vol.writeFileSync('/tmp/build-2.4.9/artifact-output/ignored.txt', '')
+
+        await expect(artifact.upload('2.4.9', artifactClient)).rejects.toThrow(
+            'No artifact files found in /tmp/build-2.4.9/artifact-output',
+        )
+        expect(artifactClient.uploadArtifact).not.toHaveBeenCalled()
     })
 })

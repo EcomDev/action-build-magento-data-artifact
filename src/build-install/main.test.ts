@@ -87,4 +87,36 @@ describe('build-install', () => {
 
         expect(setFailed).toHaveBeenCalledWith('Value for settings is invalid JSON')
     })
+
+    it('supports boolean and numeric flags in install-arguments', async () => {
+        const build = new Build({
+            dockerCompose: {
+                phpVersion: '8.4',
+                mariaDbVersion: '11.8',
+                composerAuth: '{}',
+            },
+            name: '2.4.9',
+        })
+        const configFile = await build.save()
+
+        const inputs: Record<string, string> = {
+            'config-file': configFile,
+            'magento-version': '2.4.9',
+            'install-arguments': '{"cleanup-database":true,"opensearch-port":9201,"opensearch-host":false}',
+        }
+        vi.mocked(getInput).mockImplementation((name) => inputs[name] ?? '')
+
+        await run()
+
+        expect(setFailed).not.toHaveBeenCalled()
+        expect(magentoSetupInstall).toHaveBeenCalledWith(build.docker, {
+            version: '2.4.9',
+            settings: undefined,
+            installArguments: {
+                'cleanup-database': true,
+                'opensearch-port': 9201,
+                'opensearch-host': false,
+            },
+        })
+    })
 })

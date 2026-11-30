@@ -1,7 +1,7 @@
 import { DockerCompose, DockerComposeConfig } from './docker'
 import { randomUUID } from 'node:crypto'
 import { readFile, rm, writeFile } from 'node:fs/promises'
-import { workspacePath } from './utils'
+import { isPlainObject, workspacePath } from './utils'
 
 export interface BuildConfig {
     dockerCompose: DockerComposeConfig
@@ -31,19 +31,17 @@ export class Build {
 
     static async load(path: string): Promise<Build> {
         try {
-            const config = JSON.parse(await readFile(workspacePath(path), 'utf-8'))
+            const config: unknown = JSON.parse(await readFile(workspacePath(path), 'utf-8'))
             if (
-                typeof config !== 'object' ||
-                config === null ||
-                typeof config.dockerCompose !== 'object' ||
-                config.dockerCompose === null ||
+                !isPlainObject(config) ||
+                !isPlainObject(config.dockerCompose) ||
                 typeof config.name !== 'string' ||
                 !config.name
             ) {
                 throw new Error()
             }
 
-            return new Build(config)
+            return new Build(config as unknown as BuildConfig)
         } catch {
             throw new Error('Build configuration file is invalid')
         }

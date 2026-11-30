@@ -90,6 +90,48 @@ describe(createComposerProject, () => {
         expect(calls).toHaveLength(1)
     })
 
+    it('does not execute composer require when extraPackages is an empty object', async () => {
+        await createComposerProject(dockerCompose(), {
+            metaPackage: 'magento/project-community-edition',
+            version: '2.4.9',
+            repository: 'https://repo.magento.com/',
+            extraPackages: {},
+            sampleData: false,
+        })
+
+        expect(calls).toHaveLength(1)
+    })
+
+    it('does not mutate options.extraPackages when merging sample data packages', async () => {
+        const composer = dockerCompose(
+            'magento/module-sales suggests:\n - magento/module-sales-sample-data: Sample Data version: 100.4.*\n',
+        )
+        const extraPackages = { 'ecomdev/pkg': '1.0.0' }
+
+        await createComposerProject(composer, {
+            metaPackage: 'magento/project-community-edition',
+            version: '2.4.9',
+            repository: 'https://repo.magento.com/',
+            sampleData: true,
+            extraPackages,
+        })
+
+        expect(extraPackages).toEqual({ 'ecomdev/pkg': '1.0.0' })
+    })
+
+    it('does not execute composer require when sample data discovery finds no packages', async () => {
+        const composer = dockerCompose('No suggestions found')
+
+        await createComposerProject(composer, {
+            metaPackage: 'magento/project-community-edition',
+            version: '2.4.9',
+            repository: 'https://repo.magento.com/',
+            sampleData: true,
+        })
+
+        expect(calls).toHaveLength(1)
+    })
+
     it('executes install of extra packages before setup:install', async () => {
         await createComposerProject(dockerCompose(), {
             metaPackage: 'magento/project-community-edition',
@@ -413,6 +455,22 @@ describe(installArguments, () => {
             'search-engine': 'custom',
         })
     })
+
+    it('falls back to opensearch params when magento version is non-semver', () => {
+        expect(installArguments('dev-main')).toEqual({
+            'backend-frontname': 'backend',
+            'db-host': 'db',
+            'db-user': 'magento',
+            'db-password': 'magento',
+            'db-name': 'magento',
+            'search-engine': 'opensearch',
+            'opensearch-host': 'opensearch',
+            'opensearch-port': '9200',
+            'opensearch-index-prefix': 'magento2',
+            'opensearch-enable-auth': '0',
+            'opensearch-timeout': '15',
+        })
+    })
 })
 
 describe(createProjectOptions, () => {
@@ -493,6 +551,29 @@ describe(createProjectOptions, () => {
             'Value for extraPackages is malformed',
         )
     })
+
+    it('normalizes empty object string "{}" in extra packages to undefined', () => {
+        expect(
+            createProjectOptions(
+                '2.4.9',
+                'magento/project-community-edition',
+                'https://repo.magento.com/',
+                false,
+                '',
+                '{}',
+                true,
+            ).extraPackages,
+        ).toBeUndefined()
+    })
+
+    it.each(['[]', '["ecomdev/package"]', '"string"', 'null', '123', 'true'])(
+        'should error out when extra packages is non-object JSON: %s',
+        (raw) => {
+            expect(() => createProjectOptions('2.4.9', '', '', false, '', raw, true)).toThrow(
+                'Value for extraPackages is malformed',
+            )
+        },
+    )
 })
 
 describe(createInstallOptions, () => {
@@ -516,12 +597,36 @@ describe(createInstallOptions, () => {
     it('should error on invalid settings JSON', () => {
         expect(() => createInstallOptions('2.4.9', '{"key": []}', '')).toThrow('Value for settings is invalid JSON')
     })
-    it('parses install arguments', () => {
-        expect(createInstallOptions('2.4.9', '', '{"arg":"value"}')).toEqual({
+
+    it.each(['[]', '["a"]', '"hello"', 'null', '123', 'true'])(
+        'should error when settings is non-object JSON: %s',
+        (raw) => {
+            expect(() => createInstallOptions('2.4.9', raw, '')).toThrow('Value for settings is invalid JSON')
+        },
+    )
+
+    it('parses install arguments including boolean and number values', () => {
+        expect(
+            createInstallOptions(
+                '2.4.9',
+                '',
+                '{"arg":"value","cleanup-database":true,"opensearch-host":false,"opensearch-port":9201}',
+            ),
+        ).toEqual({
             version: '2.4.9',
             installArguments: {
                 arg: 'value',
+                'cleanup-database': true,
+                'opensearch-host': false,
+                'opensearch-port': 9201,
             },
         })
     })
+
+    it.each(['malformed', '[]', '["a"]', '"hello"', 'null', '123', '{"arg":[]}', '{"arg":{}}', '{"arg":null}'])(
+        'should error when install arguments is invalid JSON or unsupported value: %s',
+        (raw) => {
+            expect(() => createInstallOptions('2.4.9', '', raw)).toThrow('Value for install arguments is invalid JSON')
+        },
+    )
 })

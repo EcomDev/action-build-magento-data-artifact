@@ -6,6 +6,19 @@ import { prepareForExport } from './opensearch'
 import { exec } from '@actions/exec'
 import { readdir } from 'node:fs/promises'
 import { ArtifactClient, UploadArtifactResponse } from '@actions/artifact'
+import { info, setFailed, setOutput } from '@actions/core'
+
+export function reportUploadedArtifact(name: string, artifact: UploadArtifactResponse): void {
+    if (artifact.id) {
+        setOutput('artifact-id', artifact.id)
+        setOutput('artifact-digest', artifact.digest)
+        info(
+            `Uploaded artifact ${name} with ID ${artifact.id} and total size ${(artifact.size ?? 0) / (1024 * 1024)} MB`,
+        )
+    } else {
+        setFailed(`Failed to upload artifact ${name}`)
+    }
+}
 
 export class Artifact {
     public readonly outputDirectory: string
@@ -22,7 +35,10 @@ export class Artifact {
     async exportOpenSearch(indexPrefix?: string) {
         await this.createOutputDirectory()
         if (this.docker.config.opensearchVersion) {
-            await prepareForExport(this.docker, indexPrefix ?? 'magento2', this.outputDirectory)
+            const exported = await prepareForExport(this.docker, indexPrefix ?? 'magento2', this.outputDirectory)
+            if (!exported) {
+                throw new Error('Failed to export OpenSearch data')
+            }
         }
     }
 
@@ -53,7 +69,12 @@ export class Artifact {
     }
 
     async upload(name: string, artifactClient: ArtifactClient): Promise<UploadArtifactResponse> {
-        return await artifactClient.uploadArtifact(name, await this.artifactFiles(), this.outputDirectory, {
+        const files = await this.artifactFiles()
+        if (files.length === 0) {
+            throw new Error(`No artifact files found in ${this.outputDirectory}`)
+        }
+
+        return await artifactClient.uploadArtifact(name, files, this.outputDirectory, {
             compressionLevel: 0,
         })
     }

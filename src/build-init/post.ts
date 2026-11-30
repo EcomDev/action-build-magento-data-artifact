@@ -1,5 +1,6 @@
 import { getState, group, setFailed } from '@actions/core'
 import { Build } from '../lib/build'
+import { errorMessage } from '../lib/utils'
 
 export async function run(): Promise<void> {
     try {
@@ -18,6 +19,6 @@ export async function run(): Promise<void> {
             }
         })
     } catch (error) {
-        setFailed(error.message)
+        setFailed(errorMessage(error))
     }
 }

@@ -27,25 +27,14 @@ export function createConfig(
     magentoImage: string,
     extraConfigFiles: string[],
 ): DockerComposeConfig {
-    const options: DockerComposeConfig = {
+    return {
         mariaDbVersion,
         phpVersion,
         composerAuth,
+        ...(magentoImage && { magentoImage }),
+        ...(opensearchVersion && { opensearchVersion }),
+        ...(extraConfigFiles.length > 0 && { extraConfigFiles }),
     }
-
-    if (magentoImage) {
-        options.magentoImage = magentoImage
-    }
-
-    if (opensearchVersion) {
-        options.opensearchVersion = opensearchVersion
-    }
-
-    if (extraConfigFiles.length > 0) {
-        options.extraConfigFiles = extraConfigFiles
-    }
-
-    return options
 }
 
 export class DockerCompose {
@@ -80,15 +69,16 @@ export class DockerCompose {
     }
 
     async exec(container: string, command: string, args: string[], options?: DockerExecOptions) {
-        const userArgs = options?.user ? ['-u', options.user] : []
+        const { user, ...execOptions } = options ?? {}
+        const userArgs = user ? ['-u', user] : []
 
-        if (options) {
-            delete options.user
-        }
+        const result = await this.dockerComposeCommand(
+            'exec',
+            [...userArgs, container, command, ...args],
+            options ? execOptions : undefined,
+        )
 
-        const result = await this.dockerComposeCommand('exec', [...userArgs, container, command, ...args], options)
-
-        if (result > 0) {
+        if (result !== 0) {
             throw new Error(`Failed to execute command ${command} in container ${container}`)
         }
 
@@ -106,12 +96,17 @@ export class DockerCompose {
     async binding(container: string, port: number): Promise<string | boolean> {
         let binding = ''
         const exitCode = await this.dockerComposeCommand('port', [container, port.toString()], {
+            ignoreReturnCode: true,
             listeners: {
-                stdline: (line) => (binding = line),
+                stdline: (line) => {
+                    if (!binding && line.trim()) {
+                        binding = line.trim()
+                    }
+                },
             },
         })
 
-        if (exitCode === 0) {
+        if (exitCode === 0 && binding.length > 0) {
             return binding
         }
         return false
@@ -234,13 +229,10 @@ export class DockerCompose {
             this.dockerPath = await which('docker')
         }
 
-        return await exec(
-            this.dockerPath,
-            args,
-            Object.assign(execOptions || {}, {
-                cwd: path.relative(cwd(), this.path),
-            }),
-        )
+        return await exec(this.dockerPath, args, {
+            ...(execOptions ?? {}),
+            cwd: path.relative(cwd(), this.path),
+        })
     }
 
     private async dockerComposeCommand(command: string, args: string[], execOptions?: ExecOptions): Promise<number> {

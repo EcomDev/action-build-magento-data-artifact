@@ -1,8 +1,8 @@
 import { DockerCompose } from './docker'
 import path from 'node:path'
+import { constants } from 'node:fs'
 import { access, glob, stat, unlink } from 'node:fs/promises'
 import { exec } from '@actions/exec'
-import constants from 'node:constants'
 import { rmRF } from '@actions/io'
 
 export async function prepareForExport(
@@ -36,8 +36,8 @@ export async function prepareForExport(
             return false
         }
 
-        for await (const file of glob(`${exportDirectory}/**/*.lock`)) {
-            await unlink(file)
+        for await (const file of glob('**/*.lock', { cwd: exportDirectory })) {
+            await unlink(path.join(exportDirectory, file))
         }
 
         const result = await exec('tar', ['-czf', './search.tgz', './search'], {
@@ -57,9 +57,7 @@ export async function prepareForExport(
 }
 
 async function disableIndexReplication(baseUrl: URL, indexPattern: string) {
-    const url = new URL(`${indexPattern}/_settings`, baseUrl)
-
-    const response = await fetch(url, {
+    const response = await fetch(new URL(`${indexPattern}/_settings`, baseUrl), {
         method: 'PUT',
         headers: {
             'Content-Type': 'application/json',
@@ -71,20 +69,13 @@ async function disableIndexReplication(baseUrl: URL, indexPattern: string) {
         }),
     })
 
-    if (response.status >= 200 && response.status < 300) {
-        return true
-    }
-
-    return false
+    return response.ok
 }
 
 async function mergeIndexShards(baseUrl: URL, indexPattern: string) {
-    const url = new URL(`${indexPattern}/_forcemerge?max_num_segments=1`, baseUrl)
-    const response = await fetch(url, { method: 'POST' })
+    const response = await fetch(new URL(`${indexPattern}/_forcemerge?max_num_segments=1`, baseUrl), {
+        method: 'POST',
+    })
 
-    if (response.status >= 200 && response.status < 300) {
-        return true
-    }
-
-    return false
+    return response.ok
 }

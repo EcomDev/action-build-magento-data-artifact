@@ -1,4 +1,4 @@
-import { getBooleanInput, getInput, group, info, setFailed, setOutput } from '@actions/core'
+import { getBooleanInput, getInput, group, setFailed } from '@actions/core'
 import { createConfig, DockerCompose } from './lib/docker'
 import {
     createComposerProject,
@@ -10,7 +10,8 @@ import {
 import { DefaultArtifactClient, UploadArtifactResponse } from '@actions/artifact'
 import { createComposerAuth } from './lib/composer-auth'
 import { BuildCache, ComposerCache } from './lib/cache'
-import { Artifact } from './lib/artifact'
+import { Artifact, reportUploadedArtifact } from './lib/artifact'
+import { errorMessage } from './lib/utils'
 
 export async function run(): Promise<void> {
     try {
@@ -61,7 +62,14 @@ export async function run(): Promise<void> {
                 await group('Re-Index Magento', () => magentoReindex(docker))
                 return await group('Generating Artifact', async () => {
                     const artifact = new Artifact(docker)
-                    await artifact.exportOpenSearch()
+                    const customIndexPrefix =
+                        installOptions.installArguments?.['opensearch-index-prefix'] ??
+                        installOptions.installArguments?.['elasticsearch-index-prefix']
+                    await artifact.exportOpenSearch(
+                        typeof customIndexPrefix === 'string' && customIndexPrefix.length > 0
+                            ? customIndexPrefix
+                            : undefined,
+                    )
                     await artifact.exportDatabase()
                     await artifact.exportMedia()
                     return await artifact.upload(buildName, new DefaultArtifactClient())
@@ -71,17 +79,8 @@ export async function run(): Promise<void> {
             }
         })
 
-        if (artifact.id) {
-            setOutput('artifact-id', artifact.id)
-            setOutput('artifact-digest', artifact.digest)
-            info(
-                `Uploaded artifact ${buildName} with ID ${artifact.id} and total size ${(artifact.size ?? 0) / (1024 * 1024)} MB`,
-            )
-        } else {
-            setFailed(`Failed to upload artifact ${buildName}`)
-            return
-        }
+        reportUploadedArtifact(buildName, artifact)
     } catch (error) {
-        setFailed(error.message)
+        setFailed(errorMessage(error))
     }
 }

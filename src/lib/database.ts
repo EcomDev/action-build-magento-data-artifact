@@ -1,5 +1,6 @@
 import { DockerCompose } from './docker'
-import { open } from 'node:fs/promises'
+import { open, rm } from 'node:fs/promises'
+import { finished } from 'node:stream/promises'
 import zlib from 'node:zlib'
 
 async function dumpDatabase(docker: DockerCompose, outputFile: string): Promise<void> {
@@ -9,36 +10,37 @@ async function dumpDatabase(docker: DockerCompose, outputFile: string): Promise<
         end: true,
     })
 
-    const originalWrite = gzip.write.bind(gzip)
-    let isFirstWrite = true
+    gzip.on('error', (err) => outStream.destroy(err))
+    const streamFinished = finished(outStream)
+    streamFinished.catch(() => {})
 
-    gzip.write = function (chunk: any, encoding?: BufferEncoding | Function, callback?: Function): boolean {
-        if (isFirstWrite) {
-            isFirstWrite = false
-            if (typeof encoding === 'function') {
-                encoding()
-            } else if (typeof callback === 'function') {
-                callback()
-            }
-            return true
+    let succeeded = false
+    try {
+        await docker.exec('db', 'mariadb-dump', ['-u', 'magento', '-pmagento', 'magento'], {
+            silent: true,
+            listeners: {
+                stdout: (chunk: Buffer) => {
+                    gzip.write(chunk)
+                },
+                stderr: (chunk: Buffer) => {
+                    process.stderr.write(chunk)
+                },
+            },
+        })
+
+        gzip.end()
+        await streamFinished
+        succeeded = true
+    } catch (error) {
+        gzip.destroy()
+        outStream.destroy()
+        throw error
+    } finally {
+        await outFile.close()
+        if (!succeeded) {
+            await rm(outputFile, { force: true })
         }
-
-        // Pass the arguments back to the original strict signature
-        return originalWrite(chunk, encoding as any, callback as any)
     }
-
-    await docker.exec('db', 'mariadb-dump', ['-u', 'magento', '-pmagento', 'magento'], {
-        outStream: gzip,
-        silent: false,
-    })
-
-    await makePromise((resolve) => gzip.end(() => resolve(undefined)))
-    await makePromise((resolve) => outStream.on('finish', () => resolve(undefined)))
-    await outFile.close()
 }
 
 export default dumpDatabase
-
-function makePromise<T>(callback: (resolve: (value: T) => void) => void): Promise<T> {
-    return new Promise(callback)
-}

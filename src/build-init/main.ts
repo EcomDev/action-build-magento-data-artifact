@@ -2,6 +2,7 @@ import { createComposerAuth } from '../lib/composer-auth'
 import { getInput, getMultilineInput, group, saveState, setFailed, setOutput } from '@actions/core'
 import { createConfig } from '../lib/docker'
 import { Build } from '../lib/build'
+import { errorMessage } from '../lib/utils'
 
 export async function run(): Promise<void> {
     try {
@@ -31,6 +32,6 @@ export async function run(): Promise<void> {
         saveState('config-file', fileName)
         await group('Setup Docker Environment', () => build.docker.up())
     } catch (error) {
-        setFailed(error.message)
+        setFailed(errorMessage(error))
     }
 }
