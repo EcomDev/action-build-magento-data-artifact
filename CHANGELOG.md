@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.1.0](https://github.com/EcomDev/action-build-magento-data-artifact/compare/v2.0.0...v2.1.0) (2026-11-30)
+
+
+### Features
+
+* forward custom search index prefix in single-step action ([ea6f4d4](https://github.com/EcomDev/action-build-magento-data-artifact/commit/ea6f4d4031f4a80d5a7f7e102ab2f8803639a760))
+* support boolean and numeric flags in install-arguments ([ea6f4d4](https://github.com/EcomDev/action-build-magento-data-artifact/commit/ea6f4d4031f4a80d5a7f7e102ab2f8803639a760))
+
+
+### Bug Fixes
+
+* avoid mutating docker exec options and handle dual-stack port bindings ([ea6f4d4](https://github.com/EcomDev/action-build-magento-data-artifact/commit/ea6f4d4031f4a80d5a7f7e102ab2f8803639a760))
+* fail action when opensearch export fails or no artifact files exist ([ea6f4d4](https://github.com/EcomDev/action-build-magento-data-artifact/commit/ea6f4d4031f4a80d5a7f7e102ab2f8803639a760))
+* guard non-semver magento versions in opensearch and sample data helpers ([ea6f4d4](https://github.com/EcomDev/action-build-magento-data-artifact/commit/ea6f4d4031f4a80d5a7f7e102ab2f8803639a760))
+* include php version and magento image in build cache key ([ea6f4d4](https://github.com/EcomDev/action-build-magento-data-artifact/commit/ea6f4d4031f4a80d5a7f7e102ab2f8803639a760))
+* prevent glob metacharacter issues when cleaning opensearch lock files ([ea6f4d4](https://github.com/EcomDev/action-build-magento-data-artifact/commit/ea6f4d4031f4a80d5a7f7e102ab2f8803639a760))
+* prevent stderr pollution and stream hangs in database dump ([ea6f4d4](https://github.com/EcomDev/action-build-magento-data-artifact/commit/ea6f4d4031f4a80d5a7f7e102ab2f8803639a760))
+* reject non-object JSON inputs and mask nested composer auth secrets ([ea6f4d4](https://github.com/EcomDev/action-build-magento-data-artifact/commit/ea6f4d4031f4a80d5a7f7e102ab2f8803639a760))
+* skip empty composer require when additional-packages defaults to {} ([ea6f4d4](https://github.com/EcomDev/action-build-magento-data-artifact/commit/ea6f4d4031f4a80d5a7f7e102ab2f8803639a760))
+* tolerate cache restore and save errors as warnings ([ea6f4d4](https://github.com/EcomDev/action-build-magento-data-artifact/commit/ea6f4d4031f4a80d5a7f7e102ab2f8803639a760))
+
 ## [2.0.0](https://github.com/EcomDev/action-build-magento-data-artifact/compare/v1.4.0...v2.0.0) (2026-11-25)
 
 
